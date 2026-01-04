@@ -1,0 +1,322 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 用户模型
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  username  String   @unique
+  password  String
+  firstName String?
+  lastName  String?
+  phone     String?
+  avatar    String?
+  role      UserRole @default(USER)
+  
+  // 用户地址
+  addresses Address[]
+  
+  // 用户订单
+  orders    Order[]
+  
+  // 购物车
+  cartItems CartItem[]
+  
+  // 支付记录
+  payments  Payment[]
+  
+  // 会话
+  sessions  Session[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("users")
+}
+
+// 用户角色枚举
+enum UserRole {
+  USER
+  ADMIN
+}
+
+// 用户地址
+model Address {
+  id          String  @id @default(cuid())
+  userId      String
+  street      String
+  city        String
+  state       String
+  zipCode     String
+  country     String
+  isDefault   Boolean @default(false)
+  
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("addresses")
+}
+
+// 商品分类
+model Category {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  slug        String       @unique
+  description String?
+  image       String?
+  isActive    Boolean      @default(true)
+  sortOrder   Int          @default(0)
+  
+  // 分类下的商品
+  products    Product[]
+  
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  
+  @@map("categories")
+}
+
+// 商品
+model Product {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  shortDesc   String?
+  sku         String   @unique
+  price       Decimal  @db.Decimal(10, 2)
+  comparePrice Decimal? @db.Decimal(10, 2) // 原价（用于显示折扣）
+  cost        Decimal? @db.Decimal(10, 2) // 成本价
+  image       String?
+  images      String[] // 商品图片数组
+  trackStock  Boolean  @default(true)
+  stock       Int      @default(0)
+  minStock    Int      @default(1) // 最低库存警告
+  weight      Decimal? @db.Decimal(8, 3)
+  dimensions  String?  // 尺寸: "长x宽x高"
+  tags        String[] // 商品标签
+  isActive    Boolean  @default(true)
+  isFeatured  Boolean  @default(false)
+  sortOrder   Int      @default(0)
+  
+  // 商品分类
+  categoryId  String
+  category    Category @relation(fields: [categoryId], references: [id])
+  
+  // 订单项
+  orderItems  OrderItem[]
+  
+  // 购物车项
+  cartItems   CartItem[]
+  
+  // 库存记录
+  stockLogs   StockLog[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("products")
+}
+
+// 购物车
+model CartItem {
+  id        String  @id @default(cuid())
+  userId    String
+  productId String
+  quantity  Int     @default(1)
+  
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@unique([userId, productId])
+  @@map("cart_items")
+}
+
+// 订单
+model Order {
+  id              String      @id @default(cuid())
+  orderNumber     String      @unique
+  userId          String
+  status          OrderStatus @default(PENDING)
+  currency        String      @default("USDT")
+  subtotal        Decimal     @db.Decimal(10, 2)
+  taxAmount       Decimal     @default(0) @db.Decimal(10, 2)
+  shippingAmount  Decimal     @default(0) @db.Decimal(10, 2)
+  discountAmount  Decimal     @default(0) @db.Decimal(10, 2)
+  totalAmount     Decimal     @db.Decimal(10, 2)
+  
+  // 收货地址
+  shippingAddress Json // 存储收货地址信息
+  
+  // 订单备注
+  notes           String?
+  
+  // 支付信息
+  payments        Payment[]
+  
+  // 订单项
+  orderItems      OrderItem[]
+  
+  // 用户
+  user            User        @relation(fields: [userId], references: [id])
+  
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  
+  @@map("orders")
+}
+
+// 订单状态枚举
+enum OrderStatus {
+  PENDING     // 待支付
+  PAID        // 已支付
+  PROCESSING  // 处理中
+  SHIPPED     // 已发货
+  DELIVERED   // 已送达
+  CANCELLED   // 已取消
+  REFUNDED    // 已退款
+}
+
+// 订单项
+model OrderItem {
+  id          String  @id @default(cuid())
+  orderId     String
+  productId   String
+  quantity    Int
+  price       Decimal @db.Decimal(10, 2) // 下单时的价格
+  productName String  // 商品快照
+  productImage String? // 商品图片快照
+  
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product     Product @relation(fields: [productId], references: [id])
+  
+  createdAt   DateTime @default(now())
+  
+  @@map("order_items")
+}
+
+// 支付记录
+model Payment {
+  id              String        @id @default(cuid())
+  orderId         String
+  userId          String
+  amount          Decimal       @db.Decimal(10, 2)
+  currency        String        @default("USDT")
+  status          PaymentStatus @default(PENDING)
+  paymentMethod   PaymentMethod
+  transactionHash String?       // 区块链交易哈希
+  blockNumber     BigInt?       // 区块号
+  confirmations   Int           @default(0)
+  fromAddress     String?       // 付款地址
+  toAddress       String        // 收款地址
+  network         Network       // 区块链网络
+  gasUsed         String?       // Gas消耗
+  gasPrice        String?       // Gas价格
+  timeoutAt       DateTime?     // 支付超时时间
+  confirmedAt     DateTime?     // 确认时间
+  
+  // 订单
+  order           Order         @relation(fields: [orderId], references: [id])
+  
+  // 用户
+  user            User          @relation(fields: [userId], references: [id])
+  
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  @@map("payments")
+}
+
+// 支付状态枚举
+enum PaymentStatus {
+  PENDING     // 待支付
+  PROCESSING  // 处理中
+  CONFIRMED   // 已确认
+  COMPLETED   // 已完成
+  FAILED      // 失败
+  CANCELLED   // 已取消
+  TIMEOUT     // 超时
+}
+
+// 支付方式枚举
+enum PaymentMethod {
+  USDT_ERC20  // USDT (ERC20)
+  USDT_TRC20  // USDT (TRC20)
+}
+
+// 区块链网络枚举
+enum Network {
+  ETHEREUM    // 以太坊
+  TRON        // 波场
+}
+
+// 库存变动记录
+model StockLog {
+  id          String      @id @default(cuid())
+  productId   String
+  quantity    Int         // 变动数量（正数为入库，负数为出库）
+  type        StockType   // 变动类型
+  reason      String?     // 变动原因
+  orderId     String?     // 关联订单ID（如果是销售出库）
+  
+  product     Product     @relation(fields: [productId], references: [id])
+  
+  createdAt   DateTime    @default(now())
+  
+  @@map("stock_logs")
+}
+
+// 库存变动类型枚举
+enum StockType {
+  INBOUND     // 入库
+  OUTBOUND    // 出库
+  ADJUSTMENT  // 调整
+  RETURN      // 退货
+}
+
+// 用户会话
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  token        String   @unique
+  refreshToken String?  @unique
+  expiresAt    DateTime
+  isActive     Boolean  @default(true)
+  userAgent    String?
+  ipAddress    String?
+  
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  @@map("sessions")
+}
+
+// 系统设置
+model Setting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  type      String   @default("string") // string, number, boolean, json
+  description String?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("settings")
+}
