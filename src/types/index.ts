@@ -173,11 +173,13 @@ export enum PaymentStatus {
 export enum PaymentMethod {
   USDT_ERC20 = 'USDT_ERC20',
   USDT_TRC20 = 'USDT_TRC20',
+  PAYPAL = 'PAYPAL',
 }
 
 export enum Network {
   ETHEREUM = 'ETHEREUM',
   TRON = 'TRON',
+  PAYPAL = 'PAYPAL',
 }
 
 // 库存相关类型

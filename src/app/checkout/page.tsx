@@ -17,7 +17,41 @@ export default function CheckoutPage() {
 
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState(1);
-  const [selectedPayment, setSelectedPayment] = useState<'USDT_ERC20' | 'USDT_TRC20'>('USDT_ERC20');
+  const [selectedPayment, setSelectedPayment] = useState<'USDT_ERC20' | 'USDT_TRC20' | 'PAYPAL'>('USDT_ERC20');
+  const [paypalConfig, setPaypalConfig] = useState<any>(null);
+  const [paypalScriptLoaded, setPaypalScriptLoaded] = useState(false);
+
+  // Load PayPal config
+  useEffect(() => {
+    const fetchPaypalConfig = async () => {
+      try {
+        const response = await fetch('/api/payments/paypal');
+        const data = await response.json();
+        if (data.success && data.data.config) {
+          setPaypalConfig(data.data.config);
+
+          // Load PayPal SDK
+          if (data.data.config.clientId) {
+            const script = document.createElement('script');
+            script.src = `https://www.paypal.com/sdk/js?client-id=${data.data.config.clientId}&currency=USD`;
+            script.onload = () => setPaypalScriptLoaded(true);
+            document.body.appendChild(script);
+          }
+        }
+      } catch (error) {
+        console.error('Failed to load PayPal config:', error);
+      }
+    };
+
+    fetchPaypalConfig();
+  }, []);
+
+  // Initialize PayPal buttons when config is loaded
+  useEffect(() => {
+    if (paypalScriptLoaded && paypalConfig && typeof window !== 'undefined' && (window as any).paypal) {
+      // PayPal buttons will be rendered in the JSX
+    }
+  }, [paypalScriptLoaded, paypalConfig]);
   const [shippingAddress, setShippingAddress] = useState<Partial<Address>>({
     street: '',
     city: '',
@@ -48,7 +82,7 @@ export default function CheckoutPage() {
     setStep(2);
   };
 
-  const handlePaymentSelection = (paymentMethod: 'USDT_ERC20' | 'USDT_TRC20') => {
+  const handlePaymentSelection = (paymentMethod: 'USDT_ERC20' | 'USDT_TRC20' | 'PAYPAL') => {
     setSelectedPayment(paymentMethod);
   };
 
@@ -63,16 +97,40 @@ export default function CheckoutPage() {
       );
       setOrder(newOrder);
 
-      // Create payment
-      const newPayment = await USDTPaymentService.createPayment(
-        newOrder.id,
-        user!.id,
-        cart!.totalAmount,
-        selectedPayment
-      );
-      setPayment(newPayment);
+      if (selectedPayment === 'PAYPAL') {
+        // Create payment and get PayPal order
+        const response = await fetch('/api/payments', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-user-id': user!.id,
+          },
+          body: JSON.stringify({
+            orderId: newOrder.id,
+            amount: cart!.totalAmount,
+            paymentMethod: 'PAYPAL',
+          }),
+        });
 
-      setStep(3);
+        const data = await response.json();
+        if (data.success && data.data.paypalOrder) {
+          setPayment(data.data.payment);
+          // Redirect to PayPal for payment
+          window.location.href = data.data.paypalOrder.approvalUrl;
+        } else {
+          throw new Error('Failed to create PayPal order');
+        }
+      } else {
+        // Create USDT payment
+        const newPayment = await USDTPaymentService.createPayment(
+          newOrder.id,
+          user!.id,
+          cart!.totalAmount,
+          selectedPayment
+        );
+        setPayment(newPayment);
+        setStep(3);
+      }
     } catch (error) {
       console.error('Failed to create order:', error);
       alert('Failed to create order. Please try again.');
@@ -340,6 +398,29 @@ export default function CheckoutPage() {
                           alt="Tron"
                           className="h-8 w-8"
                         />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    onClick={() => handlePaymentSelection('PAYPAL')}
+                    className={`border rounded-lg p-4 cursor-pointer transition-colors ${
+                      selectedPayment === 'PAYPAL'
+                        ? 'border-primary-600 bg-primary-50'
+                        : 'border-gray-300 hover:border-gray-400'
+                    }`}
+                  >
+                    <div className="flex items-center">
+                      <div className="flex-1">
+                        <h3 className="font-medium text-gray-900">PayPal</h3>
+                        <p className="text-sm text-gray-600 mt-1">
+                          Pay securely with PayPal
+                        </p>
+                      </div>
+                      <div className="ml-4">
+                        <svg className="h-8 w-8" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M7.076 21.337H2.47a.641.641 0 0 1-.633-.74L4.944.901C5.026.382 5.474 0 5.998 0h7.46c2.57 0 4.578.543 5.69 1.81 1.01 1.15 1.304 2.42 1.012 4.287-.023.143-.047.288-.077.437-.983 5.05-4.349 6.797-8.647 6.797h-2.19c-.524 0-.968.382-1.05.9l-1.12 7.106zm14.146-14.42a3.35 3.35 0 0 0-.607-.541c-.016.086-.031.173-.048.26-1.02 5.249-4.416 7.052-9.2 7.052h-2.19c-.4 0-.74.276-.838.663l-1.354 8.592h-.567a.643.643 0 0 0-.633.739l1.079 6.841a.641.641 0 0 0 .633.74h2.838a.641.641 0 0 0 .633-.536l.226-1.425c.066-.418.464-.717.883-.717h.548c3.556 0 6.335-1.444 7.142-5.618.336-1.732.162-3.178-.739-4.19-.28-.315-.62-.574-1.004-.8"/>
+                        </svg>
                       </div>
                     </div>
                   </div>

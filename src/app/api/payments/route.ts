@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { USDTPaymentService } from '@/lib/usdt-payment';
-import { ApiResponse, PaymentMethod } from '@/types';
+import { PayPalPaymentService } from '@/lib/paypal-payment';
+import { ApiResponse, PaymentMethod, PaymentStatus, Network } from '@/types';
+import { prisma } from '@/lib/prisma';
 
 export async function POST(request: NextRequest) {
   try {
@@ -30,17 +32,58 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const payment = await USDTPaymentService.createPayment(
-      orderId,
-      userId,
-      Number(amount),
-      paymentMethod
-    );
+    let payment;
 
-    return NextResponse.json<ApiResponse>({
-      success: true,
-      data: { payment },
-    });
+    // Handle different payment methods
+    if (paymentMethod === PaymentMethod.PAYPAL) {
+      // Create payment record for PayPal
+      const paypalPayment = await prisma.payment.create({
+        data: {
+          orderId,
+          userId,
+          amount: Number(amount),
+          currency: 'USD',
+          status: PaymentStatus.PENDING,
+          paymentMethod: PaymentMethod.PAYPAL,
+          network: Network.PAYPAL,
+          toAddress: PayPalPaymentService.getPayPalConfig().receiverEmail,
+        },
+        include: {
+          order: true,
+          user: true,
+        },
+      });
+
+      // Create PayPal order
+      const paypalOrder = await PayPalPaymentService.createPayPalOrder(
+        orderId,
+        Number(amount),
+        'USD'
+      );
+
+      payment = paypalPayment;
+
+      return NextResponse.json<ApiResponse>({
+        success: true,
+        data: {
+          payment,
+          paypalOrder,
+        },
+      });
+    } else {
+      // USDT payments
+      payment = await USDTPaymentService.createPayment(
+        orderId,
+        userId,
+        Number(amount),
+        paymentMethod
+      );
+
+      return NextResponse.json<ApiResponse>({
+        success: true,
+        data: { payment },
+      });
+    }
   } catch (error) {
     console.error('Create payment error:', error);
     
